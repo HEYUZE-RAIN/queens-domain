@@ -400,28 +400,49 @@ function buildLinks(){
 }
 
 /* ---------- 区域统计 ---------- */
+function pinRegionId(p, byArea){
+  const areas = byArea || {};
+  if(!byArea) REGIONS.forEach(r => { areas[r.lab] = r.id; });
+  let rid = areas[p.area];
+  if(!rid && typeof AREA_ALIAS !== 'undefined') rid = AREA_ALIAS[p.area];
+  if(!rid){
+    const z = AREA_TO_ZONE[p.area];
+    const cand = REGIONS.filter(r => r.zone === z);
+    rid = cand.length ? cand[0].id : null;
+  }
+  return rid;
+}
+
 function regionStats(){
   const m = {};
-  REGIONS.forEach(r => { m[r.id] = { total:0, done:0, cats:{} }; });
-  // 区域名 → region id
+  REGIONS.forEach(r => { m[r.id] = { total:0, done:0, cats:{}, doneCats:{} }; });
   const byArea = {};
   REGIONS.forEach(r => { byArea[r.lab] = r.id; });
-
   PIN_INDEX.forEach(p => {
-    let rid = byArea[p.area];
-    if(!rid && typeof AREA_ALIAS !== 'undefined') rid = AREA_ALIAS[p.area];
-    // 陵墓屋顶 / 城堡大桥这类独立小图优先
-    if(!rid){
-      const z = AREA_TO_ZONE[p.area];
-      const cand = REGIONS.filter(r => r.zone === z);
-      rid = cand.length ? cand[0].id : null;
-    }
+    const rid = pinRegionId(p, byArea);
     if(!rid || !m[rid]) return;
     m[rid].total++;
-    if(state.done.has(p.id)) m[rid].done++;
     m[rid].cats[p.cat] = (m[rid].cats[p.cat] || 0) + 1;
+    if(state.done.has(p.id)){
+      m[rid].done++;
+      m[rid].doneCats[p.cat] = (m[rid].doneCats[p.cat] || 0) + 1;
+    }
   });
   return m;
+}
+
+function visibleRegionStat(rid){
+  const st = (window.__REG_STATS || {})[rid] || { total:0, done:0, cats:{}, doneCats:{} };
+  const out = { total:0, done:0, cats:{}, doneCats:{} };
+  Object.entries(st.cats || {}).forEach(([cat, total]) => {
+    if(state.catOn[cat] === false) return;
+    const done = (st.doneCats || {})[cat] || 0;
+    out.cats[cat] = total;
+    out.doneCats[cat] = done;
+    out.total += total;
+    out.done += done;
+  });
+  return out;
 }
 
 /* ---------- 主绘制 ---------- */
@@ -514,7 +535,7 @@ function paintMap(){
     .forEach(({ r, poly }) => {
       const path = smooth(poly);
       o += `<path d="${path}" fill="#7fe0c8" fill-opacity="0" stroke="none"
-        class="rhot" data-rid="${r.id}" style="cursor:pointer;transition:fill-opacity .16s"/>`;
+        class="rhot" data-rid="${r.id}" tabindex="0" role="button" aria-label="查看${r.lab}区域详情" style="cursor:pointer;transition:fill-opacity .16s"/>`;
     });
   o += `</g>`;
 
@@ -631,7 +652,7 @@ function paintMap(){
         <circle cx="${x}" cy="${y}" r="2.4" fill="#9ee2f5" opacity=".95"/>`;
     }
 
-    o += `<g class="rlab" data-rid="${r.id}" style="cursor:pointer">
+    o += `<g class="rlab" data-rid="${r.id}" tabindex="0" role="button" aria-label="查看${r.lab}区域详情" style="cursor:pointer">
       <rect x="${(x - wBox/2).toFixed(1)}" y="${rectY.toFixed(1)}" width="${wBox.toFixed(1)}" height="${hBox.toFixed(1)}" rx="9"
         fill="#070f15" fill-opacity="${isOutside ? '.9' : '.5'}"
         stroke="${isOutside ? 'rgba(143,208,232,.55)' : 'rgba(143,208,232,.18)'}" stroke-width="1"/>
@@ -646,23 +667,23 @@ function paintMap(){
   o += `</g>`;
 
   // ---- 6. 进度指示：区域名右侧一个小圆点（有未收集则为金色）----
-  o += `<g id="mapDots">`;
-  REGIONS.filter(r => r.stat).forEach(r => {
-    const st = (window.__REG_STATS || {})[r.id] || { total:0, done:0 };
-    if(!st.total) return;
-    const full = st.done >= st.total;
-    const [x, y] = r.anchor;
-    const sz = 13.5;
-    const wLab = r.lab.length * sz + 14;
-    const cx = x + wLab / 2 + 7, cy = y + 26 - sz * 0.4;
-    o += `<circle cx="${cx}" cy="${cy}" r="4.6" fill="${full ? '#7fe0c8' : '#e8c26a'}"
-      stroke="#070f15" stroke-width="1.4" opacity=".95" pointer-events="none"/>`;
-  });
-  o += `</g>`;
+  o += `<g id="mapDots">${REGIONS.filter(r => r.stat).map(regionDot).join('')}</g>`;
 
   svg.innerHTML = o;
   bindHotspots();
   if(typeof refreshPopIfOpen === 'function') refreshPopIfOpen();
+}
+
+function regionDot(r){
+  const st = visibleRegionStat(r.id);
+  if(!st.total) return '';
+  const full = st.done >= st.total;
+  const [x, y] = r.anchor;
+  const sz = 13.5;
+  const wLab = r.lab.length * sz + 14;
+  const cx = x + wLab / 2 + 7, cy = y + 26 - sz * 0.4;
+  return `<circle data-rdot="${r.id}" cx="${cx}" cy="${cy}" r="4.6" fill="${full ? '#7fe0c8' : '#e8c26a'}"
+    stroke="#070f15" stroke-width="1.4" opacity=".95" pointer-events="none"/>`;
 }
 
 
@@ -702,7 +723,7 @@ function regPopEl(){
 function openRegionPop(rid, clientX, clientY){
   const r = regionById(rid);
   if(!r) return;
-  const st = (window.__REG_STATS || {})[r.id] || { total:0, done:0, cats:{} };
+  const st = visibleRegionStat(r.id);
   const pct = st.total ? st.done / st.total : 0;
   const full = st.total > 0 && st.done >= st.total;
   const hasZone = typeof ZONES !== 'undefined' && !!ZONES[r.zone];
@@ -712,7 +733,7 @@ function openRegionPop(rid, clientX, clientY){
   const cats = Object.entries(st.cats || {}).sort((a, b) => b[1] - a[1]);
   const catRow = cats.map(([c, n]) => {
     const meta = (typeof catMeta === 'function') ? catMeta(c) : { name:c, color:'#9ab' };
-    const doneN = (typeof PIN_INDEX !== 'undefined') ? PIN_INDEX.filter(p => p.cat === c && p.area === r.lab && state.done.has(p.id)).length : 0;
+    const doneN = st.doneCats[c] || 0;
     return `<span class="rp-cat"><i style="background:${meta.color}"></i>${meta.name}<em>${doneN}/${n}</em></span>`;
   }).join('');
 
@@ -836,6 +857,15 @@ function bindHotspots(){
     if(hot) hot.setAttribute('fill-opacity', '.1');
   });
 
+  svg.addEventListener('keydown', ev => {
+    if(ev.key !== 'Enter' && ev.key !== ' ') return;
+    const rid = pick(ev);
+    if(!rid) return;
+    ev.preventDefault();
+    const box = ev.target.getBoundingClientRect();
+    openRegionPop(rid, box.left + box.width / 2, box.top + box.height / 2);
+  });
+
   svg.addEventListener('mousemove', ev => {
     const rid = pick(ev);
     svg.querySelectorAll('.rhot').forEach(x => {
@@ -864,10 +894,6 @@ function bindHotspots(){
 
 /* 兼容旧调用 */
 function bindGates(){ bindHotspots(); }
-function refreshRegionBadges(){
-  window.__REG_STATS = regionStats();
-  if(typeof paintMap === 'function') paintMap();
-}
 function bindBadges(){ bindHotspots(); }
 function bindZoneEntries(){}
 
@@ -952,14 +978,12 @@ function zoneEntry(r){
   </g>`;
 }
 
-/* 刷新徽标数字（勾选收集物后调用，不重绘整张地图） */
+/* 刷新区域圆点：只替换进度层，不重建岛屿、标签与热点 */
 function refreshRegionBadges(){
   window.__REG_STATS = regionStats();
-  const g = document.getElementById('mapStats');
+  const g = document.getElementById('mapDots');
   if(!g) return;
-  g.innerHTML = REGIONS.filter(r => r.stat).map(regionBadge).join('');
-  bindBadges();
-  bindZoneEntries();
+  g.innerHTML = REGIONS.filter(r => r.stat).map(regionDot).join('');
 }
 
 function bindZoneEntries(){

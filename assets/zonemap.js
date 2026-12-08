@@ -103,7 +103,7 @@ const FLOOR_PIN_FILTER = {
 /* 每层点位：关键词命中 + 未命中的点位轮转补齐（保证区域所有点位都能被看到） */
 function pickFloorPins(key, floorIdx){
   const areas = Object.keys(AREA_TO_ZONE).filter(a => AREA_TO_ZONE[a] === key);
-  const all = PIN_INDEX.filter(p => areas.indexOf(p.area) >= 0);
+  const all = PIN_INDEX.filter(p => areas.indexOf(p.area) >= 0 && state.catOn[p.cat] !== false);
   const z = ZONES[key];
   const nf = z ? z.floors.length : 1;
   if(nf <= 1) return all;
@@ -127,7 +127,7 @@ function pickFloorPins(key, floorIdx){
 const CAT_GLYPH = {
   skull:'骷', egg:'卵', duck:'鸭', lens:'镜', gem:'晶',
   beacon:'碑', boss:'王', npc:'人', key:'钥', book:'书',
-  memento:'魂', cell:'电', vault:'库', charm:'罗'
+  memento:'魂', cell:'电', vault:'库', charm:'罗', data:'数'
 };
 
 function collectDotsSVG(key, floorIdx, f){
@@ -156,7 +156,7 @@ function collectDotsSVG(key, floorIdx, f){
       const done = state.done.has(p.id);
       const col = catMeta(p.cat).color;
       const ic = CAT_GLYPH[p.cat] || '●';
-      o += `<g class="cdot" data-cid="${p.id}">
+      o += `<g class="cdot" data-cid="${p.id}" tabindex="0" role="button" aria-label="查看${zesc(p.name)}">
         <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10.5" fill="#0a1017" fill-opacity=".95"/>
         <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="9" fill="${col}" fill-opacity="${done ? 0.14 : 0.92}"
           stroke="${col}" stroke-width="${done ? 1.6 : 0.8}" stroke-opacity=".9"/>
@@ -261,7 +261,7 @@ function openZone(key, floorIdx){
   ZCUR.key = key;
   ZCUR.floor = Math.min(floorIdx || 0, z.floors.length - 1);
   const m = document.getElementById('zoneModal');
-  m.classList.add('show');
+  openModal('zoneModal', '#zClose');
   document.getElementById('zTitle').textContent = z.name;
   document.getElementById('zSub').textContent = z.sub;
   document.getElementById('zNote').textContent = z.note || '';
@@ -373,6 +373,9 @@ function refreshZone(){
       if(id) showDotPop(id, g);
     };
     g.addEventListener('click', fire);
+    g.addEventListener('keydown', e => {
+      if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); fire(e); }
+    });
     g.addEventListener('pointerup', e => {
       if(e.pointerType === 'touch' || e.pointerType === 'pen') fire(e);
     });
@@ -403,7 +406,7 @@ function refreshZone(){
 function renderZoneRelated(){
   const key = ZCUR.key;
   const areaNames = Object.keys(AREA_TO_ZONE).filter(a => AREA_TO_ZONE[a] === key);
-  const list = PIN_INDEX.filter(p => areaNames.indexOf(p.area) >= 0);
+  const list = PIN_INDEX.filter(p => areaNames.indexOf(p.area) >= 0 && state.catOn[p.cat] !== false);
   const box = document.getElementById('zList');
   const done = list.filter(p => state.done.has(p.id)).length;
 
@@ -435,14 +438,13 @@ function renderZoneRelated(){
     e.stopPropagation();
     const id = c.closest('[data-zpin]').dataset.zpin;
     togglePin(id);
-    const keep = ZCUR.key, kf = ZCUR.floor;
+    refreshZone();
     renderZoneRelated();
-    ZCUR.key = keep; ZCUR.floor = kf;
   });
 }
 
 function closeZone(){
-  document.getElementById('zoneModal').classList.remove('show');
+  closeModal('zoneModal');
 }
 
 /* ---- 缩放 ---- */

@@ -1,9 +1,38 @@
 /* assets/routeui.js — 白金路线页签渲染 */
 
 const RS_KEY = 'qd_route_steps_v1';
+
+function routeHash(text){
+  let h = 2166136261;
+  for(const ch of String(text)){
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+function routeStepKey(stage, step){ return 's:' + routeHash(stage.title) + ':' + routeHash(step); }
+function routeDoneCount(){
+  let n = 0;
+  ROUTE.stages.forEach(st => st.steps.forEach(s => { if(R_DONE.has(routeStepKey(st, s))) n++; }));
+  return n;
+}
+function normalizeRouteStepKeys(keys){
+  const valid = new Set();
+  const legacy = {};
+  ROUTE.stages.forEach((st, si) => st.steps.forEach((s, i) => {
+    const key = routeStepKey(st, s);
+    valid.add(key);
+    legacy['s:' + si + ':' + i] = key;
+  }));
+  return [...new Set((Array.isArray(keys) ? keys : []).map(k => legacy[k] || k).filter(k => valid.has(k)))];
+}
+
 let R_DONE = new Set();
-try { const r = localStorage.getItem(RS_KEY); if(r) R_DONE = new Set(JSON.parse(r)); } catch(e){}
-function rsave(){ try{ localStorage.setItem(RS_KEY, JSON.stringify([...R_DONE])); }catch(e){} }
+try { const r = localStorage.getItem(RS_KEY); if(r) R_DONE = new Set(normalizeRouteStepKeys(JSON.parse(r))); } catch(e){}
+function rsave(){
+  try{ localStorage.setItem(RS_KEY, JSON.stringify([...R_DONE])); return true; }
+  catch(e){ if(document.getElementById('toast')) toast('路线进度保存失败，请导出备份'); return false; }
+}
 
 /* =========================================================
    剧透遮罩：进入剧透页签先盖住全部内容，确认后才渲染
@@ -62,21 +91,22 @@ function showSpoilGate(tab){
         <button class="sg-back" id="sgBack">返回安全页</button>
         <button class="sg-ok" id="sgOk">我已通关 / 我已知晓，查看</button>
       </div>
-      <div class="sg-foot">本次会话内不再提示 · 可以在侧栏重新进入该页签查看</div>
+      <div class="sg-foot">此浏览器内不再提示 · 可在进度备份之外单独清除</div>
     </div>`;
 
   g.hidden = false;
   g.classList.add('show');
+  g.setAttribute('role', 'region');
+  g.setAttribute('aria-label', '剧透警告');
 
   const ok = g.querySelector('#sgOk');
   const back = g.querySelector('#sgBack');
   if(ok) ok.onclick = () => { spoilAck(tab); renderSidebar(); };
   if(back) back.onclick = () => {
-    state.tab = 'all';
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.tab === 'all'));
     hideSpoilGate();
-    renderSidebar();
+    document.querySelector('.tab[data-tab="all"]').click();
   };
+  if(ok) requestAnimationFrame(() => ok.focus());
 }
 
 function hideSpoilGate(){
@@ -89,7 +119,7 @@ function renderRoute(){
   hideSpoilGate();
   const scroll = document.getElementById('scroll');
   const total = ROUTE.stages.reduce((s, st) => s + st.steps.length, 0);
-  const done = [...R_DONE].filter(k => k.indexOf('s:') === 0).length;
+  const done = routeDoneCount();
   const pct = total ? done / total * 100 : 0;
 
   let html = `
@@ -129,7 +159,7 @@ function renderRoute(){
   html += `<div class="rsec-t">路线阶段</div>`;
 
   ROUTE.stages.forEach((st, si) => {
-    const keys = st.steps.map((_, i) => `s:${si}:${i}`);
+    const keys = st.steps.map(s => routeStepKey(st, s));
     const dn = keys.filter(k => R_DONE.has(k)).length;
     const open = !state.collapsed.has('route' + si);
     html += `<section class="rstage ${open ? 'open' : ''}" data-rs="${si}">
@@ -147,13 +177,13 @@ function renderRoute(){
         <div class="rgoals">${st.goal.map(g => `<span class="rgoal">${g}</span>`).join('')}</div>
         <ol class="rsteps">
           ${st.steps.map((s, i) => {
-            const k = `s:${si}:${i}`;
+            const k = routeStepKey(st, s);
             const isKey = s.indexOf('★') === 0;
             const txt = s.replace(/^★+/, '');
             const strong = /\*\*(.+?)\*\*/;
             let body = escapeHtml(txt);
             body = body.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-            return `<li class="${R_DONE.has(k) ? 'done' : ''} ${isKey ? 'key' : ''}" data-rstep="${k}">
+            return `<li class="${R_DONE.has(k) ? 'done' : ''} ${isKey ? 'key' : ''}" data-rstep="${k}" role="checkbox" tabindex="0" aria-checked="${R_DONE.has(k)}">
               <span class="rchk">${ICONS.check}</span>
               <span class="rtxt">${body}</span>
             </li>`;
@@ -188,6 +218,33 @@ function mdBold(str){
 /* =========================================================
    魔典 33 条 · 独立页签
    ========================================================= */
+function fallbackCopyText(text){
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try{ ok = document.execCommand('copy'); }catch(e){}
+  ta.remove();
+  return ok;
+}
+
+async function copyGrimoireCode(code, el){
+  let ok = false;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    try{ await navigator.clipboard.writeText(code); ok = true; }catch(e){}
+  }
+  if(!ok) ok = fallbackCopyText(code);
+  if(!ok){ toast('复制失败，请手动复制 ' + code); return; }
+  if(el){
+    el.classList.add('copied');
+    setTimeout(() => el.classList.remove('copied'), 900);
+  }
+  toast('已复制 ' + code);
+}
+
 function renderGrimoire(){
   if(isSpoilLocked('grim')){ showSpoilGate('grim'); document.getElementById('scroll').innerHTML = ''; return; }
   hideSpoilGate();
@@ -234,7 +291,7 @@ function renderGrimoire(){
 
   <div class="grtable">
     <div class="grhead"><span>代码</span><span>奖励 / 效果</span><span>类</span></div>
-    ${codes.map(c => `<div class="grline ${c[3].indexOf('★') >= 0 ? 'star' : ''}" data-gcode="${c[0]}">
+    ${codes.map(c => `<div class="grline ${c[3].indexOf('★') >= 0 ? 'star' : ''}" data-gcode="${c[0]}" role="button" tabindex="0" aria-label="复制代码 ${c[0]}">
       <code>${c[0]}</code>
       <span><b>${c[1]}</b><em>${c[2]}</em></span>
       <i>${c[3].replace('★','')}</i>
@@ -249,23 +306,8 @@ function renderGrimoire(){
   // 点击复制
   scroll.querySelectorAll('[data-gcode]').forEach(el => {
     el.style.cursor = 'copy';
-    el.addEventListener('click', () => {
-      const code = el.dataset.gcode;
-      const done = () => {
-        el.classList.add('copied');
-        setTimeout(() => el.classList.remove('copied'), 900);
-        if(typeof toast === 'function') toast('已复制 ' + code);
-      };
-      if(navigator.clipboard && navigator.clipboard.writeText){
-        navigator.clipboard.writeText(code).then(done).catch(done);
-      } else {
-        try{
-          const ta = document.createElement('textarea');
-          ta.value = code; document.body.appendChild(ta); ta.select();
-          document.execCommand('copy'); document.body.removeChild(ta); done();
-        }catch(e){ done(); }
-      }
-    });
+    el.addEventListener('click', () => copyGrimoireCode(el.dataset.gcode, el));
+    bindKeyboardActivation(el);
   });
 
   scroll.scrollTop = 0;
@@ -285,14 +327,17 @@ function bindRouteEvents(scroll){
     const zk = ROUTE.stages[si].zone;
     if(ZONES[zk]) openZone(zk, 0);
   }));
-  scroll.querySelectorAll('[data-rstep]').forEach(li => li.addEventListener('click', () => {
+  scroll.querySelectorAll('[data-rstep]').forEach(li => {
+    bindKeyboardActivation(li);
+    li.addEventListener('click', () => {
     const k = li.dataset.rstep;
     if(R_DONE.has(k)) R_DONE.delete(k); else R_DONE.add(k);
     rsave();
     li.classList.toggle('done');
+    li.setAttribute('aria-checked', li.classList.contains('done'));
     // 更新头部进度条
     const total = ROUTE.stages.reduce((s, st) => s + st.steps.length, 0);
-    const done = [...R_DONE].filter(x => x.indexOf('s:') === 0).length;
+    const done = routeDoneCount();
     const bar = scroll.querySelector('.rbar > i');
     if(bar) bar.style.width = (done / total * 100).toFixed(1) + '%';
     const bf = scroll.querySelector('.rbarfoot b');
@@ -301,16 +346,11 @@ function bindRouteEvents(scroll){
     if(st){
       const idx = +st.dataset.rs;
       const p = st.querySelector('.rprog');
-      if(p) p.textContent = ROUTE.stages[idx].steps.filter((_, i) => R_DONE.has(`s:${idx}:${i}`)).length + '/' + ROUTE.stages[idx].steps.length;
+      if(p) p.textContent = ROUTE.stages[idx].steps.filter(s => R_DONE.has(routeStepKey(ROUTE.stages[idx], s))).length + '/' + ROUTE.stages[idx].steps.length;
     }
-  }));
-  scroll.querySelectorAll('[data-gcode]').forEach(el => el.addEventListener('click', () => {
-    const code = el.dataset.gcode;
-    try{
-      navigator.clipboard.writeText(code);
-      toast('已复制 ' + code);
-    }catch(e){ toast(code); }
-  }));
+  });
+  });
+  scroll.querySelectorAll('[data-gcode]').forEach(el => el.addEventListener('click', () => copyGrimoireCode(el.dataset.gcode, el)));
   scroll.querySelectorAll('[data-rzone]').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     const z = b.dataset.rzone;

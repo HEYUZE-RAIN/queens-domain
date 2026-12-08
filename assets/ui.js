@@ -1,5 +1,13 @@
 /* assets/ui.js — 侧栏、成就面板、图例、详情卡 */
 
+function bindKeyboardActivation(el){
+  el.addEventListener('keydown', e => {
+    if(e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    el.click();
+  });
+}
+
 function hl(text){
   if(!state.q) return escapeHtml(text);
   const q = state.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,20 +40,20 @@ function renderSidebar(){
     const pct = cn.total ? (cn.done / cn.total * 100) : 0;
 
     html += `<section class="group ${open ? 'open' : ''}" data-cat="${c.id}">
-      <button class="group-head" data-toggle="${c.id}">
+      <button class="group-head" data-toggle="${c.id}" aria-expanded="${open}" aria-controls="group-body-${c.id}">
         <span class="gicon" style="color:${c.color}">${ICONS[c.icon] || ICONS.pin}</span>
         <span class="gname">${c.name}<small>${c.sub}</small></span>
         <span class="gnum"><b>${cn.done}</b>/${cn.total}${c.target && c.target !== cn.total ? `<em style="font-style:normal;color:#6b8296"> / 目标 ${c.target}</em>` : ''}</span>
         <span class="vis" data-vis="${c.id}" title="切换该图层显示" style="opacity:${on ? 1 : .32}">
           <i style="background:${c.color}"></i></span>
       </button>
-      <div class="group-body">
+      <div class="group-body" id="group-body-${c.id}">
         <div class="gbar"><i style="width:${pct}%;background:linear-gradient(90deg,${c.color}55,${c.color})"></i></div>
         <p class="gdesc">${c.desc}</p>
         ${list.map(p => {
           const dn = state.done.has(p.id);
-          return `<div class="item ${dn ? 'done' : ''} ${state.sel === p.id ? 'sel' : ''}" data-pin="${cssEsc(p.id)}">
-            <span class="chk" data-check="${cssEsc(p.id)}">${ICONS.check}</span>
+          return `<div class="item ${dn ? 'done' : ''} ${state.sel === p.id ? 'sel' : ''}" data-pin="${cssEsc(p.id)}" role="button" tabindex="0">
+            <span class="chk" data-check="${cssEsc(p.id)}" role="checkbox" tabindex="0" aria-checked="${dn}" aria-label="标记 ${escapeHtml(p.name)}">${ICONS.check}</span>
             <span class="it-main">
               <span class="it-name">${hl(p.name)}</span>
               <span class="it-meta"><span class="loc">${escapeHtml(p.area)}</span>${p.req ? `<span class="need">· ${escapeHtml(p.req)}</span>` : ''}</span>
@@ -71,17 +79,13 @@ function bindListEvents(){
       const cid = btn.dataset.toggle;
       if(state.collapsed.has(cid)) state.collapsed.delete(cid); else state.collapsed.add(cid);
       btn.closest('.group').classList.toggle('open');
+      btn.setAttribute('aria-expanded', btn.closest('.group').classList.contains('open'));
     });
   });
   scroll.querySelectorAll('[data-vis]').forEach(el => {
     el.addEventListener('click', e => {
       e.stopPropagation();
-      const cid = el.dataset.vis;
-      state.catOn[cid] = state.catOn[cid] === false;
-      save(); refreshPinStates(); renderLegend();
-      const grp = el.closest('.group');
-      el.style.opacity = state.catOn[cid] === false ? .32 : 1;
-      grp.style.opacity = state.catOn[cid] === false ? .5 : 1;
+      applyLayerFilter(el.dataset.vis);
     });
   });
   scroll.querySelectorAll('[data-check]').forEach(el => {
@@ -94,6 +98,15 @@ function bindListEvents(){
     const cid = g.dataset.cat;
     if(state.catOn[cid] === false) g.style.opacity = .5;
   });
+  scroll.querySelectorAll('[role="button"], [role="checkbox"]').forEach(bindKeyboardActivation);
+}
+
+function applyLayerFilter(cid){
+  state.catOn[cid] = state.catOn[cid] === false;
+  save(); refreshPinStates(); renderLegend(); renderSidebar();
+  if(document.getElementById('zoneModal').classList.contains('show')){
+    refreshZone(); renderZoneRelated();
+  }
 }
 
 function renderAchList(){
@@ -104,6 +117,7 @@ function renderAchList(){
   const count = f => f === '全部' ? ACH_RAW.length : ACH_RAW.filter(a => a[4] === f).length;
   const dcount = f => f === '全部' ? done : ACH_RAW.filter(a => a[4] === f && state.ach.has(a[0])).length;
   const filtered = ACH_RAW.filter(a => (ACH_FILTER.v === '全部' || a[4] === ACH_FILTER.v) &&
+    (ACH_FILTER.status === 'all' || (ACH_FILTER.status === 'done' ? state.ach.has(a[0]) : !state.ach.has(a[0]))) &&
     (!state.q || (a[1] + a[2] + a[3]).toLowerCase().includes(state.q.toLowerCase())));
 
   const R = 42, C = 2 * Math.PI * R;
@@ -125,18 +139,21 @@ function renderAchList(){
   </div>
   <div class="filters">${['全部', ...groups].map(f =>
     `<button class="chip ${ACH_FILTER.v === f ? 'on' : ''}" data-achfilter="${f}">${f}<em>${dcount(f)}/${count(f)}</em></button>`
+  ).join('')}</div>
+  <div class="filters" aria-label="完成状态筛选">${[['all','全部状态'],['open','尚未获得'],['done','已获得']].map(([key,label]) =>
+    `<button class="chip ${ACH_FILTER.status === key ? 'on' : ''}" data-achstatus="${key}">${label}</button>`
   ).join('')}</div>`;
 
   html += '<div class="ach-list">';
   filtered.forEach(a => {
     const dn = state.ach.has(a[0]);
-    html += `<div class="ach ${dn ? 'done' : ''}" data-ach="${a[0]}" title="点击可定位到该区域">
+    html += `<div class="ach ${dn ? 'done' : ''}" data-ach="${a[0]}" title="点击可定位到该区域" role="button" tabindex="0">
       <span class="ach-ico">${ICONS.trophy}</span>
       <span class="ach-main">
         <span class="ach-name">${hl(a[1])} <em>${escapeHtml(a[2])}</em></span>
         <span class="ach-desc">${escapeHtml(a[3])}</span>
       </span>
-      <span class="chk ${dn ? 'on' : ''}" data-achcheck="${a[0]}">${ICONS.check}</span>
+      <span class="chk ${dn ? 'on' : ''}" data-achcheck="${a[0]}" role="checkbox" tabindex="0" aria-checked="${dn}" aria-label="标记成就 ${escapeHtml(a[1])}">${ICONS.check}</span>
     </div>`;
   });
   if(!filtered.length) html += `<div class="empty">没有匹配的成就</div>`;
@@ -145,6 +162,8 @@ function renderAchList(){
 
   scroll.querySelectorAll('[data-achfilter]').forEach(b =>
     b.addEventListener('click', () => { ACH_FILTER.v = b.dataset.achfilter; renderAchList(); }));
+  scroll.querySelectorAll('[data-achstatus]').forEach(b =>
+    b.addEventListener('click', () => { ACH_FILTER.status = b.dataset.achstatus; renderAchList(); }));
   scroll.querySelectorAll('[data-achcheck]').forEach(b =>
     b.addEventListener('click', e => { e.stopPropagation(); toggleAch(b.dataset.achcheck); }));
   scroll.querySelectorAll('[data-ach]').forEach(el =>
@@ -152,6 +171,7 @@ function renderAchList(){
       const a = ACH_RAW.find(x => x[0] === el.dataset.ach);
       if(a && AREAS[a[5]]) goArea(a[5]);
     }));
+  scroll.querySelectorAll('[role="button"], [role="checkbox"]').forEach(bindKeyboardActivation);
 }
 
 function renderLegend(){
@@ -166,11 +186,7 @@ function renderLegend(){
       <span class="n">${cn.done}/${cn.total}</span>
     </button>`;
   }).join('');
-  box.querySelectorAll('[data-lg]').forEach(b => b.addEventListener('click', () => {
-    const cid = b.dataset.lg;
-    state.catOn[cid] = state.catOn[cid] === false;
-    save(); refreshPinStates(); renderLegend(); renderSidebar();
-  }));
+  box.querySelectorAll('[data-lg]').forEach(b => b.addEventListener('click', () => applyLayerFilter(b.dataset.lg)));
 }
 
 function selectPin(id, fromList){
@@ -184,12 +200,13 @@ function selectPin(id, fromList){
     <div class="detail-top">
       <div class="detail-kicker"><span class="dotk" style="background:${meta.color}"></span>${meta.name} · 第 ${p.idx} 项</div>
       <h4 style="color:${meta.color}">${escapeHtml(p.name)}</h4>
-      <button class="detail-close" id="dclose">${ICONS.close}</button>
+      <button class="detail-close" id="dclose" aria-label="关闭点位详情">${ICONS.close}</button>
     </div>
     <div class="detail-body">
       <div class="drow"><span class="k">区域</span><span class="v">${escapeHtml(p.area)}</span></div>
       ${p.req ? `<div class="drow"><span class="k">需求</span><span class="v"><span class="dreq">${ICONS.req}${escapeHtml(p.req)}</span></span></div>` : ''}
       ${p.ach ? `<div class="drow"><span class="k">成就</span><span class="v">${escapeHtml(p.ach)}</span></div>` : ''}
+      <div class="drow"><span class="k">核对</span><span class="v">${escapeHtml(p.confidence)}${p.patch ? ` · ${escapeHtml(p.patch)}` : ''}${p.source ? ` · <a href="${escapeHtml(p.source)}" target="_blank" rel="noopener">${escapeHtml(p.sourceName || '查看来源')}</a>` : ''}</span></div>
       <div class="dnote">${p.note ? escapeHtml(p.note) : '暂无更多说明。'}</div>
       <div class="dactions">
         <button class="btn ${dn ? 'gold' : ''}" id="dtoggle">${dn ? '取消标记' : '标记为已收集'}</button>
@@ -335,7 +352,7 @@ function renderBestiary(){
       <div class="blist">
         ${list.map(e => {
           const dn = state.best.has(e[0]);
-          return `<div class="bentry ${dn?'done':''} ${e[3]===1?'hid':''}" data-best="${e[0]}">
+          return `<div class="bentry ${dn?'done':''} ${e[3]===1?'hid':''}" data-best="${e[0]}" role="checkbox" tabindex="0" aria-checked="${dn}" aria-label="图鉴 ${e[0]} ${escapeHtml(e[1])}">
             <span class="bchk">${ICONS.check}</span>
             <span class="bno">${String(e[0]).padStart(3,'0')}</span>
             <span class="bmain">
@@ -361,6 +378,7 @@ function renderBestiary(){
     e.stopPropagation(); openZone(b.dataset.bzone, 0);
   });
   scroll.querySelectorAll('[data-best]').forEach(el => el.onclick = () => toggleBest(+el.dataset.best));
+  scroll.querySelectorAll('[role="checkbox"]').forEach(bindKeyboardActivation);
 }
 
 function toggleBest(n){

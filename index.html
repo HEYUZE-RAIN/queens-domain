@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<meta name="description" content="女王魔域（Queen's Domain）全收集互动地图：银骷髅、奥贝瓦之卵、鸭子雕像、第二视觉镜片、风之宝石与 53 项成就进度跟踪。">
-<title>女王魔域 · 全收集互动地图 | Queen's Domain Interactive Map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="女王魔域（Queen's Domain）中文收集与白金辅助地图：50 奥贝瓦之卵、69 银骷髅、42 旅行点、10 数据模块、53 项成就与进度备份。">
+<title>女王魔域 · 收集与白金地图 | Queen's Domain Interactive Map</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230d151d'/%3E%3Cpath d='M4 9.5 7 11.6l2.8-5.2 2.2 3.6 2.2-3.6 2.8 5.2 3-2.1-1.3 7.9H5.3Z' fill='none' stroke='%23e8c26a' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/style.css?v=1.1">
 <link rel="stylesheet" href="assets/extra.css">
 <link rel="stylesheet" href="assets/zone.css">
 </head>
@@ -26,7 +26,7 @@
         </svg>
       </div>
       <div>
-        <h1>女王魔域 · 全收集互动地图</h1>
+        <h1>女王魔域 · 收集与白金地图</h1>
         <div class="sub">QUEEN'S DOMAIN · NEASIED EXPLORATION MAP</div>
       </div>
     </div>
@@ -59,7 +59,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M12.5 5.5 19 12l-6.5 6.5"/></svg>
         <span>下一处</span>
       </button>
-      <button class="btn ghost" id="btnReset">
+      <button class="btn ghost" id="btnBackup" title="导出或导入进度备份" aria-label="备份进度">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 15v4.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>
+        <span>备份</span>
+      </button>
+      <button class="btn ghost" id="btnReset" title="重置全部进度" aria-label="重置全部进度">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.6 6"/><path d="M20 4.5V11h-6.5"/></svg>
         <span>重置</span>
       </button>
@@ -75,7 +79,7 @@
     <aside class="sidebar" id="sidebar">
       <div class="overall">
         <div class="overall-head">
-          <h2>全收集总进度</h2>
+          <h2>清单总进度</h2>
           <div class="pct" id="ovPct">0%</div>
         </div>
         <div class="bar"><i id="ovBar" style="width:0%"></i></div>
@@ -86,7 +90,7 @@
       </div>
 
       <nav class="tabs">
-        <button class="tab on" data-tab="all">收集清单<span class="cnt">162</span></button>
+        <button class="tab on" data-tab="all">收集清单<span class="cnt">255</span></button>
         <button class="tab" data-tab="ach">成就 / 奖杯<span class="cnt">53</span></button>
         <button class="tab" data-tab="best">怪物图鉴<span class="cnt">188</span></button>
         <button class="tab" data-tab="route">极致功利白金<span class="cnt">11 段</span></button>
@@ -96,7 +100,7 @@
       <div class="toolbar" id="toolbar">
         <div class="searchwrap">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4 21 21"/></svg>
-          <input id="search" type="search" placeholder="搜索点位、区域或需求…" autocomplete="off">
+          <input id="search" type="search" placeholder="搜索点位、区域或需求…" autocomplete="off" aria-label="搜索当前清单">
         </div>
         <button class="mini" id="btnExpand" title="全部展开 / 折叠">展开</button>
       </div>
@@ -123,10 +127,10 @@
 
       <!-- 图例（右下角） -->
       <div class="legend" id="legend">
-        <div class="legend-head" id="legendHead">
+        <button type="button" class="legend-head" id="legendHead" aria-expanded="false" aria-controls="legendList">
           <h3>图例</h3>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg>
-        </div>
+        </button>
         <div class="legend-list" id="legendList"></div>
       </div>
 
@@ -135,13 +139,13 @@
 
       <!-- 控件 -->
       <div class="mapctrls">
-        <button class="mbtn" id="zin" title="放大">
+        <button class="mbtn" id="zin" title="放大" aria-label="放大主地图">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         </button>
-        <button class="mbtn" id="zout" title="缩小">
+        <button class="mbtn" id="zout" title="缩小" aria-label="缩小主地图">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>
         </button>
-        <button class="mbtn" id="zfit" title="适配全图">
+        <button class="mbtn" id="zfit" title="适配全图" aria-label="适配完整主地图">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5.4A1.4 1.4 0 0 1 5.4 4H9M15 4h3.6A1.4 1.4 0 0 1 20 5.4V9M20 15v3.6a1.4 1.4 0 0 1-1.4 1.4H15M9 20H5.4A1.4 1.4 0 0 1 4 18.6V15"/></svg>
         </button>
       </div>
@@ -180,7 +184,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
 
 
 <!-- 攻略来源 -->
@@ -188,14 +192,15 @@
   <div class="modal-card doc-card">
     <div class="modal-head doc-head">
       <h3>使用说明 · 这张地图怎么用</h3>
-      <p>《女巫魔域》（Queen's Domain）全收集互动地图。162 个收集位置、53 项成就、188 条怪物图鉴，全部按区域整理。</p>
+      <p>《女巫魔域》（Queen's Domain）收集与白金辅助地图。255 个收集位置、53 项成就、188 条怪物图鉴，全部按区域整理。</p>
     </div>
     <div class="modal-body doc-body">
 
       <h4>这是什么</h4>
-      <p>一张<b>离线可用的单页地图</b>，把游戏里所有会被错过的东西标在同一条动线上：银骷髅、奥贝瓦之卵、鸭子雕像、第二视觉镜片、七零八落、武器、饰品、NPC、钥匙物品等。
-      数据来自公开攻略与社区整理的交叉核对，每条都标了可信度（见顶栏「来源」）。</p>
-      <p>纯静态页面，<b>不联网、不读取游戏文件、不上传任何数据</b>。你勾的进度只存在自己的浏览器里（<code>localStorage</code>）。</p>
+      <p>一张<b>离线可用的单页地图</b>，集中整理探索、任务与白金路线中的重点点位：50 颗奥贝瓦之卵、69 个银骷髅、42 个旅行点、10 个数据模块，以及镜片、遗物、关键道具等。</p>
+      <p>当前并非完整物品数据库；主武器、投掷武器、饰品、宝物、宝箱和暗门等计数系统可在成就页跟踪，尚未全部展开为独立点位。</p>
+      <p>数据来自公开攻略与社区整理；详情卡会显示来源、核对状态和版本，仅确认索引或仍待复核的条目会明确标注。</p>
+      <p>纯静态页面，<b>不请求第三方接口、不读取游戏文件、不上传任何数据</b>。你勾的进度只存在自己的浏览器里（<code>localStorage</code>），顶栏「备份」可导出或导入 JSON 文件。</p>
 
       <h4>五个页签</h4>
       <ul class="doc-list">
@@ -211,7 +216,7 @@
       <ul class="doc-list">
         <li><b>点击区域</b>（整块岛都能点）→ 弹出该区域的收集进度、分类明细、可通往区域，以及「进入细部图」按钮。</li>
         <li><b>拖拽</b>平移，<b>滚轮</b>缩放，右下角按钮可放大/缩小/复位。</li>
-        <li>右侧图例默认收起，点开可切换各类标记的显隐。</li>
+        <li>右侧图例默认收起，点开可筛选地图统计、区域图与清单。</li>
         <li>侧栏可收起，把地图放到最大。</li>
       </ul>
 
@@ -225,8 +230,8 @@
       </div>
 
       <h4>进度与勾选</h4>
-      <p>点任意一条前面的方框即可勾选，顶部总进度与分类计数会立刻更新。侧栏底部「重置」会清空全部勾选（会二次确认）。
-      进度存在浏览器本地，<b>换设备、清缓存或开无痕模式都会丢失</b>。</p>
+      <p>点任意一条前面的方框即可勾选，顶部总进度与分类计数会立刻更新。顶栏「重置」会清空勾选、成就、图鉴和路线步骤（会二次确认）。
+      进度存在浏览器本地，<b>换设备、清缓存或开无痕模式都会丢失</b>；顶栏「备份」可导出 JSON，并在另一设备或托管地址导入。</p>
 
       <h4>关于准确度</h4>
       <p>分类、区域、需求这些结构化字段来自可核对的数据源；<b>备注里的走法与说明是整理与推断</b>，可能因版本差异失效。
@@ -241,13 +246,13 @@
   <div class="modal-card doc-card">
     <div class="modal-head doc-head">
       <h3>关于 · 数据来源与免责</h3>
-      <p>Queen's Domain · Non-Official Companion Map　|　版本 1.0 · 2026-11</p>
+      <p>Queen's Domain · Non-Official Companion Map　|　版本 1.1 · 2026-12</p>
     </div>
     <div class="modal-body doc-body">
 
       <h4>这份地图是什么</h4>
-      <p>《女巫魔域》（Queen's Domain）的全收集互动地图：162 个收集位置、53 项成就、188 条图鉴，配一张可点击的大地图与逐区域细部图。
-      纯静态单页，不联网、不读取游戏文件；所有进度只存在你自己的浏览器里（<code>localStorage</code>）。</p>
+      <p>《女巫魔域》（Queen's Domain）的收集与白金辅助地图：255 个收集位置、53 项成就、188 条图鉴，配一张可点击的大地图与逐区域细部图。
+      纯静态单页，不请求第三方接口、不读取游戏文件；进度只存在自己的浏览器里（<code>localStorage</code>），支持 JSON 导出与导入。</p>
 
       <div class="doc-disc">
         <div class="dd-title">免责声明</div>
@@ -273,7 +278,7 @@
           <tr>
             <td>收集点名称、分类、区域归属</td>
             <td><b class="ok">可核对</b></td>
-            <td>来自公开攻略与社区整理，逐条与来源比对后录入</td>
+            <td>来自公开攻略与社区整理；详情卡逐条显示来源与核对状态，待复核条目单独标注</td>
           </tr>
           <tr>
             <td>成就列表、图鉴条目</td>
@@ -301,7 +306,7 @@
         <tr>
           <td>收集点坐标<br>区域划分</td>
           <td>社区地图整理</td>
-          <td>标记点与区域边界由公开地图资料整理，已按游戏内实际位置校对</td>
+          <td>标记点与区域边界由公开地图资料整理；细部图为结构示意，非实景比例，待复核坐标会单独标注</td>
         </tr>
         <tr>
           <td>攻略文本<br>前置条件</td>
@@ -322,6 +327,7 @@
 
       <h4>版本记录</h4>
       <div class="doc-log">
+        <div class="dl-row"><b>1.1</b><span>2026-12</span><em>扩充至 255 个点位；加入稳定 ID、进度备份、逐条来源状态、键盘与移动端改进</em></div>
         <div class="dl-row"><b>1.0</b><span>2026-11</span><em>整合收集清单、成就、图鉴、白金路线、魔典五页签；大地图改为区域弹窗；加入剧透警告</em></div>
       </div>
 
@@ -338,10 +344,16 @@
   <div class="modal-card" style="width:min(660px,calc(100vw - 40px))">
     <div class="modal-head">
       <h3>攻略来源与核对说明</h3>
-      <p>本页数据来自下列公开攻略与社区整理的交叉核对，逐条标注了可信度。游戏 1.01.x，核对时间 2026-11。</p>
+      <p>本页数据来自下列公开攻略与社区整理，详情卡逐条显示来源与核对状态。游戏 1.01.07，核对时间 2026-12。</p>
     </div>
     <div class="modal-body">
       <div class="srclist">
+        <a href="https://queensdomainmap.com/orbewa-eggs/" target="_blank" rel="noopener">
+          <b>QueensDomainMap · 50 奥贝瓦之卵</b><em>50 个点位的名称、区域分布与部分公开走法；仅确认索引的条目会在详情卡标明</em></a>
+        <a href="https://queensdomainatlas.com/areas/crystal-monuments-and-wing-altars.html" target="_blank" rel="noopener">
+          <b>Queen's Domain Atlas · 42 旅行点</b><em>32 座水晶碑与 10 座风之祭坛的名称和区域清单</em></a>
+        <a href="https://outputlag.com/guides/queens-domain-data-module-locations/" target="_blank" rel="noopener">
+          <b>Output Lag · 10 数据模块</b><em>橙色封印位置、前置条件、欧西任务与武器升级终端说明</em></a>
         <a href="https://outputlag.com/guides/queens-domain-memento-mirror-all-mementos" target="_blank" rel="noopener">
           <b>Output Lag · 记忆之镜与 8 遗物</b><em>八件遗物的前置条件、镜子使用地点、祭坛位置；本页遗物章节的主来源</em></a>
         <a href="https://outputlag.com/guides/queens-domain-key-items-upgrades" target="_blank" rel="noopener">
@@ -385,6 +397,25 @@
   </div>
 </div>
 
+<!-- 进度备份 -->
+<div class="modal" id="backupModal">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3>进度备份</h3>
+      <p>导出文件可在另一设备、另一托管地址或清理浏览器数据后恢复。备份只包含勾选进度与图层设置，不包含任何游戏文件。</p>
+    </div>
+    <div class="modal-body">
+      <p class="backup-note">导入会替换当前进度。建议先导出当前备份；未知或已删除的条目编号会被忽略。</p>
+      <input type="file" id="backupFile" accept="application/json,.json" hidden>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="backupImport">导入备份</button>
+      <button class="btn gold" id="backupExport">导出备份</button>
+      <button class="btn ghost" id="backupClose">关闭</button>
+    </div>
+  </div>
+</div>
+
 <!-- 重置确认 -->
 <div class="modal" id="modal">
   <div class="modal-card">
@@ -423,7 +454,7 @@
         <div class="zsub" id="zSub"></div>
         <p class="znote" id="zNote"></p>
       </div>
-      <button class="zclose" id="zClose"></button>
+      <button class="zclose" id="zClose" aria-label="关闭区域细部图"></button>
     </div>
     <div class="zone-body">
       <div class="zchart">
@@ -444,8 +475,8 @@
   </div>
 </div>
 
-<script src="assets/data.js"></script>
-<script src="assets/pins.js"></script>
+<script src="assets/data.js?v=1.1"></script>
+<script src="assets/pins.js?v=1.1"></script>
 <script src="assets/achievements.js"></script>
 <script src="assets/svgmap.js"></script>
 <script src="assets/mapstyle.js"></script>
@@ -454,16 +485,16 @@
 <script src="assets/zones.js"></script>
 <script src="assets/zones2.js"></script>
 <script src="assets/regions.js"></script>
-<script src="assets/mapdraw.js"></script>
-<script src="assets/zonemap.js"></script>
-<script src="assets/app.js"></script>
+<script src="assets/mapdraw.js?v=1.1"></script>
+<script src="assets/zonemap.js?v=1.1"></script>
+<script src="assets/app.js?v=1.1"></script>
 <script src="assets/map.js"></script>
-<script src="assets/ui.js"></script>
+<script src="assets/ui.js?v=1.1"></script>
 <script src="assets/bestiary.js"></script>
 <script src="assets/route.js"></script>
-<script src="assets/routeui.js"></script>
+<script src="assets/routeui.js?v=1.1"></script>
 <script src="assets/gamepad.js"></script>
-<script src="assets/boot.js"></script>
+<script src="assets/boot.js?v=1.1"></script>
 <script>
 /* 兜底：在任何异常情况下也要把地图与标注挂上去 */
 window.addEventListener('load', function(){

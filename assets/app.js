@@ -1,5 +1,5 @@
 /* =========================================================
-   assets/app.js — 女王魔域全收集互动地图（核心）
+   assets/app.js — 女王魔域收集与白金地图（核心）
    ========================================================= */
 
 const ICONS = {
@@ -29,15 +29,17 @@ const ICONS = {
   req:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6Z"/></svg>',
   memento:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.2" r="4.2"/><path d="M12 12.4v9M8.6 18h6.8M9.6 21.2h4.8"/></svg>',
   cell:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.6" y="7" width="15.4" height="10" rx="2.4"/><path d="M21.4 10.4v3.2"/><path d="M9.4 9.6 7.2 12.6h2.8L8.4 15.4 11.8 12H9.2z"/></svg>',
+  data:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h4v5H7zM14 8h3M14 11h3"/></svg>',
   vault:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.4" width="17.2" height="15.2" rx="2.4"/><circle cx="12" cy="12" r="4"/><path d="M12 8v1.6M12 14.4V16M8 12h1.6M14.4 12H16"/></svg>',
   charm:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6 14 9l6.4.4-5 3.9 1.8 6.1L12 15.8 6.8 19.4 8.6 13.3 3.6 9.4 10 9z"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>'
 };
 
 const LS_KEY = 'qd_map_progress_v1';
+const BACKUP_VERSION = 2;
 const state = {
   done: new Set(),
   ach: new Set(),
-  best: new Set(),     // 图鉴已击杀条目编号
+  best: new Set(),
   catOn: {},
   sel: null,
   tab: 'all',
@@ -46,11 +48,11 @@ const state = {
 };
 
 let PIN_INDEX = [];
-const ACH_FILTER = { v: '全部' };
+const ACH_FILTER = { v: '全部', status: 'all' };
 
 let viewport, stage, pinsLayer;
 
-function pinId(cat, i){ return cat + ':' + i; }
+function pinId(cat, name){ return cat + ':' + name; }
 function catMeta(id){ return CATS.find(c => c.id === id) || { color:'#888', name:id, icon:'pin' }; }
 function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function cssEsc(s){ return String(s).replace(/["\\]/g, '\\$&'); }
@@ -58,10 +60,12 @@ function cssEsc(s){ return String(s).replace(/["\\]/g, '\\$&'); }
 function initPins(){
   const counter = {};
   PIN_INDEX = PIN_RAW.map((p, i) => {
-    const [cat, name, area, xy, note, req, ach] = p;
+    const [cat, name, area, xy, note, req, ach, meta = {}] = p;
     counter[cat] = (counter[cat] || 0) + 1;
-    return { i, id: pinId(cat, i), cat, name, area, x: xy[0], y: xy[1],
-             note: note || '', req: req || '', ach: ach || '', idx: counter[cat] };
+    return { i, id: pinId(cat, name), legacyId: cat + ':' + i, cat, name, area, x: xy[0], y: xy[1],
+             note: note || '', req: req || '', ach: ach || '', idx: counter[cat],
+             source: meta.source || '', sourceName: meta.sourceName || '', confidence: meta.confidence || '社区整理 · 待逐条复核',
+             patch: meta.patch || '' };
   });
 }
 
@@ -76,21 +80,107 @@ function catCounts(){
   return m;
 }
 
+function migratePinIds(ids){
+  const valid = new Set(PIN_INDEX.map(p => p.id));
+  const aliases = typeof PIN_ID_ALIASES === 'object' ? PIN_ID_ALIASES : {};
+  return [...new Set((Array.isArray(ids) ? ids : []).map(id => {
+    if(valid.has(id)) return id;
+    if(aliases[id] && valid.has(aliases[id])) return aliases[id];
+    const cat = String(id).split(':')[0];
+    if(typeof PIN_LEGACY_CATEGORIES === 'object' && PIN_LEGACY_CATEGORIES[cat]) return null;
+    const old = PIN_INDEX.find(p => p.legacyId === id);
+    return old ? old.id : null;
+  }).filter(Boolean))];
+}
+
+function normalizeAchIds(ids){
+  const valid = new Set(ACH_RAW.map(a => a[0]));
+  return [...new Set((Array.isArray(ids) ? ids : []).filter(id => valid.has(id)))];
+}
+
+function normalizeBestIds(ids){
+  const valid = new Set(BEST_RAW.map(e => e[0]));
+  return [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(id => valid.has(id)))];
+}
+
+function normalizeCatOn(value){
+  const out = {};
+  if(!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  CATS.forEach(c => {
+    if(typeof value[c.id] === 'boolean') out[c.id] = value[c.id];
+  });
+  return out;
+}
+
 function save(){
   try{
     localStorage.setItem(LS_KEY, JSON.stringify({
-      done:[...state.done], ach:[...state.ach], best:[...state.best], catOn: state.catOn
+      version:BACKUP_VERSION, done:[...state.done], ach:[...state.ach], best:[...state.best], catOn:state.catOn
     }));
-  }catch(e){}
+    return true;
+  }catch(e){
+    if(document.getElementById('toast')) toast('进度保存失败，请立即使用「备份」导出');
+    return false;
+  }
 }
+
 function load(){
   try{
     const raw = localStorage.getItem(LS_KEY);
     if(!raw) return;
     const d = JSON.parse(raw);
-    if(Array.isArray(d.done)) state.done = new Set(d.done);
-    if(Array.isArray(d.ach)) state.ach = new Set(d.ach);
-    if(Array.isArray(d.best)) state.best = new Set(d.best);
-    if(d.catOn && typeof d.catOn === 'object') state.catOn = d.catOn;
-  }catch(e){}
+    state.done = new Set(migratePinIds(d.done));
+    state.ach = new Set(normalizeAchIds(d.ach));
+    state.best = new Set(normalizeBestIds(d.best));
+    state.catOn = normalizeCatOn(d.catOn);
+  }catch(e){
+    setTimeout(() => toast('本地进度无法读取；原数据未删除，请检查浏览器存储'), 0);
+  }
+}
+
+function exportProgress(){
+  const payload = {
+    app:'queens-domain-tracker', version:BACKUP_VERSION, exportedAt:new Date().toISOString(),
+    progress:{
+      done:[...state.done], ach:[...state.ach], best:[...state.best],
+      route:typeof R_DONE !== 'undefined' ? [...R_DONE] : []
+    },
+    settings:{ catOn:state.catOn }
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type:'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'queens-domain-progress-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('备份已导出');
+}
+
+async function importProgress(file){
+  if(!file) return;
+  try{
+    if(file.size > 1024 * 1024) throw new Error('备份文件过大');
+    const d = JSON.parse(await file.text());
+    if(!d || d.app !== 'queens-domain-tracker' || d.version !== BACKUP_VERSION || !d.progress){
+      throw new Error('不是受支持的备份文件');
+    }
+    state.done = new Set(migratePinIds(d.progress.done));
+    state.ach = new Set(normalizeAchIds(d.progress.ach));
+    state.best = new Set(normalizeBestIds(d.progress.best));
+    state.catOn = normalizeCatOn(d.settings && d.settings.catOn);
+    if(typeof R_DONE !== 'undefined'){
+      R_DONE = new Set(normalizeRouteStepKeys(d.progress.route));
+      rsave();
+    }
+    save();
+    refreshPinStates(); renderSidebar(); renderLegend(); updateOverall();
+    if(document.getElementById('zoneModal').classList.contains('show')) renderZoneRelated();
+    closeModal('backupModal');
+    toast('进度导入完成');
+  }catch(e){
+    toast('导入失败：' + (e.message || '文件格式错误'));
+  }
 }

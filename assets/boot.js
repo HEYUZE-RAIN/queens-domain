@@ -1,5 +1,77 @@
 /* assets/boot.js — 交互绑定与初始化 */
 
+const MODAL_FOCUS = new Map();
+
+function visibleModals(){
+  return [...document.querySelectorAll('.modal.show, .zone-modal.show')];
+}
+
+function modalFocusables(el){
+  return [...el.querySelectorAll('button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter(node => node.getClientRects().length && !node.closest('[hidden]'));
+}
+
+function openModal(id, initialSelector){
+  const el = document.getElementById(id);
+  if(!el) return;
+  MODAL_FOCUS.set(id, document.activeElement);
+  el.setAttribute('role', id === 'modal' ? 'alertdialog' : 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  const title = el.querySelector('h3');
+  if(title){
+    if(!title.id) title.id = id + 'Title';
+    el.setAttribute('aria-labelledby', title.id);
+  }
+  el.classList.add('show');
+  const app = document.querySelector('.app');
+  if(app) app.inert = true;
+  requestAnimationFrame(() => {
+    const target = (initialSelector && el.querySelector(initialSelector)) || modalFocusables(el)[0] || title;
+    if(target){
+      if(target === title) target.tabIndex = -1;
+      target.focus({ preventScroll:true });
+    }
+  });
+}
+
+function closeModal(id){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.classList.remove('show');
+  if(!visibleModals().length){
+    const app = document.querySelector('.app');
+    if(app) app.inert = false;
+  }
+  const previous = MODAL_FOCUS.get(id);
+  MODAL_FOCUS.delete(id);
+  if(previous && previous.isConnected && previous.getClientRects().length) previous.focus({ preventScroll:true });
+}
+
+function moveListFocus(dir){
+  const list = [...document.querySelectorAll('#scroll [data-pin], #scroll [data-ach], #scroll [data-best], #zList [data-zpin]')]
+    .filter(el => el.getClientRects().length);
+  if(!list.length) return;
+  let i = list.indexOf(document.activeElement);
+  i = i < 0 ? (dir > 0 ? 0 : list.length - 1) : (i + dir + list.length) % list.length;
+  list[i].focus();
+  list[i].scrollIntoView({ block:'nearest', behavior:'smooth' });
+}
+
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Tab') return;
+  const modals = visibleModals();
+  const el = modals[modals.length - 1];
+  if(!el) return;
+  const list = modalFocusables(el);
+  if(!list.length){ e.preventDefault(); return; }
+  const first = list[0], last = list[list.length - 1];
+  if(e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))){
+    e.preventDefault(); last.focus();
+  }else if(!e.shiftKey && (document.activeElement === last || !el.contains(document.activeElement))){
+    e.preventDefault(); first.focus();
+  }
+});
+
 function boot(){
   initPins();
   load();
@@ -30,10 +102,22 @@ function boot(){
   updateOverall();
 
   /* 顶栏按钮 */
-  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelector('.tabs').setAttribute('role', 'tablist');
+  document.querySelector('.tabs').setAttribute('aria-label', '资料页签');
+  document.querySelectorAll('.tab').forEach(t => {
+    t.setAttribute('role', 'tab');
+    t.setAttribute('aria-controls', 'scroll');
+    t.setAttribute('aria-selected', t.classList.contains('on'));
+    t.addEventListener('click', () => {
     state.tab = t.dataset.tab;
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === t));
-    document.getElementById('toolbar').style.display = state.tab !== 'all' ? 'none' : 'flex';
+    document.querySelectorAll('.tab').forEach(x => {
+      x.classList.toggle('on', x === t);
+      x.setAttribute('aria-selected', x === t);
+    });
+    const searchable = state.tab === 'all' || state.tab === 'ach' || state.tab === 'best';
+    document.getElementById('toolbar').style.display = searchable ? 'flex' : 'none';
+    document.getElementById('btnExpand').style.display = state.tab === 'all' ? '' : 'none';
+    search.placeholder = state.tab === 'ach' ? '搜索成就名称或条件…' : state.tab === 'best' ? '搜索图鉴名称、编号或位置…' : '搜索点位、区域或需求…';
     if(state.tab !== 'all'){ document.getElementById('detail').classList.remove('show'); }
     // 图鉴/路线页签时收起图层面板，避免压住清单
     const lgEl = document.getElementById('legend');
@@ -44,7 +128,8 @@ function boot(){
     }
     renderSidebar();
     document.getElementById('scroll').scrollTop = 0;
-  }));
+  });
+  });
 
   const search = document.getElementById('search');
   let tmr;
@@ -60,18 +145,29 @@ function boot(){
     renderSidebar();
   });
 
-  document.getElementById('btnReset').addEventListener('click', () => {
-    document.getElementById('modal').classList.add('show');
-  });
-  document.getElementById('mCancel').onclick = () => document.getElementById('modal').classList.remove('show');
+  document.getElementById('btnReset').addEventListener('click', () => openModal('modal', '#mCancel'));
+  document.getElementById('mCancel').onclick = () => closeModal('modal');
   document.getElementById('mOk').onclick = () => {
-    state.done.clear(); state.ach.clear(); if(state.best) state.best.clear();
+    state.done.clear(); state.ach.clear(); state.best.clear();
+    if(typeof R_DONE !== 'undefined'){ R_DONE.clear(); rsave(); }
     save(); refreshPinStates(); renderSidebar(); renderLegend(); updateOverall();
-    document.getElementById('modal').classList.remove('show');
+    closeModal('modal');
     toast('进度已重置');
   };
   document.getElementById('modal').addEventListener('click', e => {
-    if(e.target.id === 'modal') e.currentTarget.classList.remove('show');
+    if(e.target.id === 'modal') closeModal('modal');
+  });
+
+  document.getElementById('btnBackup').addEventListener('click', () => openModal('backupModal', '#backupExport'));
+  document.getElementById('backupExport').onclick = exportProgress;
+  document.getElementById('backupImport').onclick = () => document.getElementById('backupFile').click();
+  document.getElementById('backupFile').addEventListener('change', async e => {
+    await importProgress(e.target.files[0]);
+    e.target.value = '';
+  });
+  document.getElementById('backupClose').onclick = () => closeModal('backupModal');
+  document.getElementById('backupModal').addEventListener('click', e => {
+    if(e.target.id === 'backupModal') closeModal('backupModal');
   });
 
   /* 侧栏开合（抽屉式） */
@@ -87,6 +183,8 @@ function boot(){
       mainEl.classList.toggle('sb-open', open);
     }
     try{ localStorage.setItem('qd_sb_open', open ? '1' : '0'); }catch(e){}
+    const menu = document.getElementById('btnMenu');
+    if(menu){ menu.setAttribute('aria-expanded', open); menu.setAttribute('aria-controls', 'sidebar'); }
     // 缩放与位移是相对视口计算的，视口尺寸本身在动画中连续变化，
     // 所以地图内容会自然跟着缩放位置走 —— 不要在这里再 fitView，
     // 否则动画结束时会突然跳一次比例（用户看到的就是「抖一下」）。
@@ -126,24 +224,27 @@ function boot(){
   document.getElementById('zFit').onclick = () => zfit();
 
   const grid = document.getElementById('zoneGrid');
-  grid.innerHTML = Object.keys(ZONES).map(k => {
-    const z = ZONES[k];
-    const areas = Object.keys(AREA_TO_ZONE).filter(a => AREA_TO_ZONE[a] === k);
-    const n = PIN_INDEX.filter(p => areas.indexOf(p.area) >= 0).length;
-    const d = PIN_INDEX.filter(p => areas.indexOf(p.area) >= 0 && state.done.has(p.id)).length;
-    return `<button class="zpick" data-zone="${k}">
-      <b>${z.name}</b><em>${n ? d + '/' + n + ' 点位' : '无收集项'}</em>
-    </button>`;
-  }).join('');
-  grid.querySelectorAll('[data-zone]').forEach(b => b.onclick = () => {
-    document.getElementById('zonePick').classList.remove('show');
-    openZone(b.dataset.zone, 0);
-  });
-  document.getElementById('zpickClose').onclick = () => document.getElementById('zonePick').classList.remove('show');
+  function drawZoneGrid(){
+    grid.innerHTML = Object.keys(ZONES).map(k => {
+      const z = ZONES[k];
+      const areas = Object.keys(AREA_TO_ZONE).filter(a => AREA_TO_ZONE[a] === k);
+      const pins = PIN_INDEX.filter(p => areas.indexOf(p.area) >= 0 && state.catOn[p.cat] !== false);
+      const d = pins.filter(p => state.done.has(p.id)).length;
+      return `<button class="zpick" data-zone="${k}">
+        <b>${z.name}</b><em>${pins.length ? d + '/' + pins.length + ' 点位' : '无收集项'}</em>
+      </button>`;
+    }).join('');
+    grid.querySelectorAll('[data-zone]').forEach(b => b.onclick = () => {
+      closeModal('zonePick');
+      openZone(b.dataset.zone, 0);
+    });
+  }
+  drawZoneGrid();
+  document.getElementById('zpickClose').onclick = () => closeModal('zonePick');
   document.getElementById('zonePick').addEventListener('click', e => {
-    if(e.target.id === 'zonePick') e.currentTarget.classList.remove('show');
+    if(e.target.id === 'zonePick') closeModal('zonePick');
   });
-  document.getElementById('btnZone').onclick = () => document.getElementById('zonePick').classList.add('show');
+  document.getElementById('btnZone').onclick = () => { drawZoneGrid(); openModal('zonePick'); };
 
   /* 细部图内拖拽与滚轮缩放 */
   const zvp = document.getElementById('zViewport');
@@ -181,7 +282,11 @@ function boot(){
   if(window.innerWidth < 820) lb.classList.add('closed');
   // 默认收起：地图优先，需要时点开
   lb.classList.add('closed');
-  lb.querySelector('.legend-head').onclick = () => lb.classList.toggle('closed');
+  lb.querySelector('.legend-head').setAttribute('aria-expanded', 'false');
+  lb.querySelector('.legend-head').onclick = () => {
+    lb.classList.toggle('closed');
+    lb.querySelector('.legend-head').setAttribute('aria-expanded', !lb.classList.contains('closed'));
+  };
 
   /* 拖拽 */
   let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
@@ -237,21 +342,36 @@ function boot(){
 
   /* 键盘 */
   window.addEventListener('keydown', e => {
-    if(e.target.tagName === 'INPUT') return;
+    if(e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+    if(e.key === 'Escape'){
+      const modals = visibleModals();
+      if(modals.length){
+        const current = modals[modals.length - 1];
+        if(current.id === 'zoneModal') closeZone(); else closeModal(current.id);
+        return;
+      }
+      document.getElementById('detail').classList.remove('show');
+      closeRegionPop();
+      state.sel = null; refreshPinStates();
+      return;
+    }
+    if(visibleModals().length) return;
+    if(e.target.classList && e.target.classList.contains('tab') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){
+      e.preventDefault();
+      cycleTab(e.key === 'ArrowRight' ? 1 : -1);
+      const current = document.querySelector('.tab.on');
+      if(current) current.focus();
+      return;
+    }
     if(e.key === '+' || e.key === '=') zoomAt(viewport.clientWidth/2, viewport.clientHeight/2, 1.3);
     if(e.key === '-' || e.key === '_') zoomAt(viewport.clientWidth/2, viewport.clientHeight/2, 1/1.3);
     if(e.key === '0') fitView(0.03);
-    if(e.key === 'Escape'){
-      // 层级：区域细部图 → 区域选择 → 重置确认 → 详情卡
-      if(document.getElementById('colophonModal').classList.contains('show')){ document.getElementById('colophonModal').classList.remove('show'); return; }
-      if(document.getElementById('helpModal').classList.contains('show')){ document.getElementById('helpModal').classList.remove('show'); return; }
-      if(document.getElementById('srcModal').classList.contains('show')){ document.getElementById('srcModal').classList.remove('show'); return; }
-      if(document.getElementById('padModal').classList.contains('show')){ document.getElementById('padModal').classList.remove('show'); return; }
-      if(document.getElementById('zoneModal').classList.contains('show')){ closeZone(); return; }
-      if(document.getElementById('zonePick').classList.contains('show')){ document.getElementById('zonePick').classList.remove('show'); return; }
-      if(document.getElementById('modal').classList.contains('show')){ document.getElementById('modal').classList.remove('show'); return; }
-      document.getElementById('detail').classList.remove('show');
-      state.sel = null; refreshPinStates();
+    if(/^[1-5]$/.test(e.key)){
+      const tab = document.querySelectorAll('.tab')[Number(e.key) - 1];
+      if(tab){ e.preventDefault(); tab.click(); }
+    }
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      moveListFocus(e.key === 'ArrowDown' ? 1 : -1);
     }
   });
 
@@ -270,35 +390,33 @@ function boot(){
 
   const srcBtn = document.getElementById('btnSrc');
   if(srcBtn){
-    srcBtn.addEventListener('click', () => document.getElementById('srcModal').classList.add('show'));
-    document.getElementById('srcOk').onclick = () => document.getElementById('srcModal').classList.remove('show');
+    srcBtn.addEventListener('click', () => openModal('srcModal'));
+    document.getElementById('srcOk').onclick = () => closeModal('srcModal');
     document.getElementById('srcModal').addEventListener('click', e => {
-      if(e.target.id === 'srcModal') e.currentTarget.classList.remove('show');
+      if(e.target.id === 'srcModal') closeModal('srcModal');
     });
   }
 
   /* 说明 / 关于 */
   const openDoc = id => {
     const el = document.getElementById(id);
-    if(el){ el.classList.add('show'); el.querySelector('.doc-body').scrollTop = 0; }
+    if(el){ el.querySelector('.doc-body').scrollTop = 0; openModal(id, '#' + id + 'Title'); }
   };
-  const closeDoc = id => { const el = document.getElementById(id); if(el) el.classList.remove('show'); };
+  const closeDoc = id => closeModal(id);
   document.getElementById('btnHelp').addEventListener('click', () => openDoc('helpModal'));
   document.getElementById('btnColophon').addEventListener('click', () => openDoc('colophonModal'));
   document.getElementById('helpOk').onclick = () => closeDoc('helpModal');
   document.getElementById('colophonOk').onclick = () => closeDoc('colophonModal');
   ['helpModal','colophonModal'].forEach(id => {
     document.getElementById(id).addEventListener('click', e => {
-      if(e.target.id === id) e.currentTarget.classList.remove('show');
+      if(e.target.id === id) closeModal(id);
     });
   });
 
-  document.getElementById('btnPad').addEventListener('click', () => {
-    document.getElementById('padModal').classList.add('show');
-  });
-  document.getElementById('padOk').onclick = () => document.getElementById('padModal').classList.remove('show');
+  document.getElementById('btnPad').addEventListener('click', () => openModal('padModal', '#padOk'));
+  document.getElementById('padOk').onclick = () => closeModal('padModal');
   document.getElementById('padModal').addEventListener('click', e => {
-    if(e.target.id === 'padModal') e.currentTarget.classList.remove('show');
+    if(e.target.id === 'padModal') closeModal('padModal');
   });
 
   /* 键盘导航（手柄仅作按键说明，不读取真实手柄输入） */

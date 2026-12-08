@@ -1,6 +1,6 @@
 /* =========================================================
    区域位置变动后的自动校验
-   用法：node tools-check-region-icons.js
+   用法：node check-region-icons.js
    检查项：
    1. 每个区域的锚点是否落在自己的轮廓内
    2. 每个地标是否落在自己的轮廓内
@@ -34,6 +34,21 @@ const { chromium } = require('playwright-core');
 
     const problems = [];
     const externalLabels = [];
+    const dataProblems = [];
+    const ids = PIN_INDEX.map(p => p.id);
+    if(new Set(ids).size !== ids.length) dataProblems.push('点位稳定 ID 重复');
+    CATS.forEach(c => {
+      const actual = PIN_INDEX.filter(p => p.cat === c.id).length;
+      if(c.total !== actual) dataProblems.push(`${c.id} 声明 ${c.total}，实际 ${actual}`);
+    });
+    PIN_INDEX.forEach(p => {
+      if(!AREA_TO_ZONE[p.area]) dataProblems.push(`未映射区域：${p.name} / ${p.area}`);
+      if(!p.id.startsWith(p.cat + ':')) dataProblems.push(`ID 分类不一致：${p.id}`);
+    });
+    const achIds = ACH_RAW.map(a => a[0]);
+    if(new Set(achIds).size !== achIds.length) dataProblems.push('成就 ID 重复');
+    const routeKeys = ROUTE.stages.flatMap(st => st.steps.map(s => routeStepKey(st, s)));
+    if(new Set(routeKeys).size !== routeKeys.length) dataProblems.push('路线稳定 ID 重复');
 
     // 1-3 锚点 / 地标 / 标签
     REGIONS.forEach(reg => {
@@ -78,7 +93,7 @@ const { chromium } = require('playwright-core');
       }
     }
 
-    return { problems, externalLabels, outOfView, overlaps };
+    return { problems, externalLabels, outOfView, overlaps, dataProblems };
   });
 
   console.log('=== 区域图标校验 ===');
@@ -94,8 +109,11 @@ const { chromium } = require('playwright-core');
   if (!r.overlaps.length) console.log('✓ 区域轮廓无相交');
   else r.overlaps.forEach(x => console.log('✗ 重叠:', x));
 
+  if (!r.dataProblems.length) console.log('✓ 点位 / 成就 / 路线数据一致');
+  else r.dataProblems.forEach(x => console.log('✗ 数据:', x));
+
   if (errs.length) console.log('✗ 页面报错:', errs.join(' | '));
 
   await b.close();
-  process.exit(r.problems.length || r.outOfView.length || r.overlaps.length ? 1 : 0);
+  process.exit(r.problems.length || r.outOfView.length || r.overlaps.length || r.dataProblems.length || errs.length ? 1 : 0);
 })();
